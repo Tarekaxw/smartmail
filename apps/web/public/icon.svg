@@ -4,3 +4,4 @@
   <rect x="96" y="192" width="320" height="192" rx="16" fill="white" fill-opacity="0.1"/>
   <path d="M128 240L256 336L384 240" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
+

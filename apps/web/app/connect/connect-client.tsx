@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,9 +10,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Mail, Shield, CheckCircle, AlertCircle } from 'lucide-react'
 
 export function ConnectClient() {
+  const searchParams = useSearchParams()
   const [selectedProvider, setSelectedProvider] = useState<string>('')
   const [isConnecting, setIsConnecting] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'success' | 'error'>('idle')
+  const [errorMessage, setErrorMessage] = useState<string>('')
+
+  useEffect(() => {
+    const error = searchParams.get('error')
+    const details = searchParams.get('details')
+    
+    if (error) {
+      setConnectionStatus('error')
+      setErrorMessage(details ? `${error}: ${details}` : error)
+    }
+  }, [searchParams])
 
   const handleOAuthConnect = async (provider: 'google' | 'microsoft') => {
     setIsConnecting(true)
@@ -34,17 +47,34 @@ export function ConnectClient() {
     }
   }
 
-  const handleImapConnect = async (formData: FormData) => {
+  const handleImapConnect = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
     setIsConnecting(true)
+    setConnectionStatus('idle')
+    
     try {
+      const formData = new FormData(e.currentTarget)
+      const email = formData.get('email') as string
+      const password = formData.get('password') as string
+      const provider = formData.get('provider') as string
+
       const response = await fetch('/api/connect/imap', {
         method: 'POST',
-        body: formData
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ 
+          email, 
+          password, 
+          provider: provider.toLowerCase() 
+        }),
       })
       
       if (response.ok) {
         setConnectionStatus('success')
       } else {
+        const errorData = await response.json()
+        console.error('IMAP connection error:', errorData.error)
         setConnectionStatus('error')
       }
     } catch (error) {
@@ -131,8 +161,8 @@ export function ConnectClient() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form action={handleImapConnect} className="space-y-4">
-              <input type="hidden" name="provider" value="iCloud" />
+            <form onSubmit={handleImapConnect} className="space-y-4">
+              <input type="hidden" name="provider" value="icloud" />
               <input type="hidden" name="imapHost" value="imap.mail.me.com" />
               <input type="hidden" name="imapPort" value="993" />
               <input type="hidden" name="imapSecure" value="true" />
@@ -186,8 +216,8 @@ export function ConnectClient() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form action={handleImapConnect} className="space-y-4">
-              <input type="hidden" name="provider" value="Hostpoint" />
+            <form onSubmit={handleImapConnect} className="space-y-4">
+              <input type="hidden" name="provider" value="hostpoint" />
               <input type="hidden" name="imapHost" value="imap.mail.hostpoint.ch" />
               <input type="hidden" name="imapPort" value="993" />
               <input type="hidden" name="imapSecure" value="true" />
@@ -243,17 +273,17 @@ export function ConnectClient() {
         </div>
       )}
 
-      {connectionStatus === 'error' && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <div className="flex items-center gap-2 text-red-800">
-            <AlertCircle className="h-5 w-5" />
-            <span className="font-medium">Verbindung fehlgeschlagen</span>
-          </div>
-          <p className="text-red-700 text-sm mt-1">
-            Bitte überprüfen Sie Ihre Anmeldedaten und versuchen Sie es erneut.
-          </p>
-        </div>
-      )}
+          {connectionStatus === 'error' && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+              <div className="flex items-center gap-2 text-red-800">
+                <AlertCircle className="h-5 w-5" />
+                <span className="font-medium">Verbindung fehlgeschlagen</span>
+              </div>
+              <p className="text-red-700 text-sm mt-1">
+                {errorMessage || 'Bitte überprüfen Sie Ihre Anmeldedaten und versuchen Sie es erneut.'}
+              </p>
+            </div>
+          )}
 
       {/* Privacy Notice */}
       <Card className="bg-blue-50 border-blue-200">

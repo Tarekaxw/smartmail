@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { MessageIndex } from '@smartmail/db'
+// Remove this import as we're using a custom interface
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,8 +9,21 @@ import { Textarea } from '@/components/ui/textarea'
 import { ArrowLeft, Mail, Clock, User, Tag, Edit3, Send } from 'lucide-react'
 import Link from 'next/link'
 
+interface Message {
+  id: string
+  from: string
+  subject: string
+  snippet: string
+  receivedAt: Date
+  labels: string[]
+  confidence?: number
+  draftCreated: boolean
+  provider?: string
+  providerMessageId?: string
+}
+
 interface MessageDetailClientProps {
-  message: MessageIndex
+  message: Message
 }
 
 export function MessageDetailClient({ message }: MessageDetailClientProps) {
@@ -209,3 +222,4 @@ export function MessageDetailClient({ message }: MessageDetailClientProps) {
     </div>
   )
 }
+

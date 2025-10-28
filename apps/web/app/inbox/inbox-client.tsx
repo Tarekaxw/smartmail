@@ -1,179 +1,203 @@
 'use client'
 
-import { useState } from 'react'
-// Demo message type
-interface DemoMessage {
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { EmailList } from '@/components/email/email-list'
+import { EmailDetail } from '@/components/email/email-detail'
+import { CheckCircle, AlertCircle, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+
+interface Email {
   id: string
   from: string
   subject: string
-  snippet?: string
+  snippet: string
   receivedAt: Date
   labels: string[]
-  confidence?: number
+  confidence: number
   draftCreated: boolean
+  isUnread: boolean
 }
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Mail, Clock, User, Tag } from 'lucide-react'
-import Link from 'next/link'
 
 interface InboxClientProps {
-  initialMessages: DemoMessage[]
+  emails: Email[]
 }
 
-export function InboxClient({ initialMessages }: InboxClientProps) {
-  const [messages, setMessages] = useState(initialMessages)
-  const [filter, setFilter] = useState('all')
-  const [search, setSearch] = useState('')
+export function InboxClient({ emails }: InboxClientProps) {
+  const searchParams = useSearchParams()
+  const [showSuccessMessage, setShowSuccessMessage] = useState(false)
+  const [connectedProvider, setConnectedProvider] = useState<string | null>(null)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [syncMessage, setSyncMessage] = useState<string>('')
+  const [selectedEmail, setSelectedEmail] = useState<Email | null>(null)
 
-  const filteredMessages = messages.filter(message => {
-    const matchesFilter = filter === 'all' || message.labels.includes(filter)
-    const matchesSearch = search === '' || 
-      message.subject.toLowerCase().includes(search.toLowerCase()) ||
-      message.from.toLowerCase().includes(search.toLowerCase())
-    
-    return matchesFilter && matchesSearch
-  })
-
-  const getLabelColor = (label: string) => {
-    const colors: Record<string, string> = {
-      'Rechnung': 'bg-red-100 text-red-800',
-      'Bewerbung': 'bg-blue-100 text-blue-800',
-      'Newsletter': 'bg-green-100 text-green-800',
-      'Support': 'bg-yellow-100 text-yellow-800',
-      'Privat': 'bg-purple-100 text-purple-800',
-      'Spam': 'bg-gray-100 text-gray-800',
-      'Sonstiges': 'bg-indigo-100 text-indigo-800',
-      'Unklar': 'bg-orange-100 text-orange-800'
+  useEffect(() => {
+    const connected = searchParams.get('connected')
+    if (connected) {
+      setConnectedProvider(connected)
+      setShowSuccessMessage(true)
+      
+      // Hide success message after 5 seconds
+      const timer = setTimeout(() => {
+        setShowSuccessMessage(false)
+      }, 5000)
+      
+      return () => clearTimeout(timer)
     }
-    return colors[label] || 'bg-gray-100 text-gray-800'
+  }, [searchParams])
+
+  // Server-Sent Events for real-time updates
+  useEffect(() => {
+    // Get user ID from first email or use a default
+    const userId = emails.length > 0 ? emails[0].id.split('-')[0] : 'default-user'
+    
+    const eventSource = new EventSource(`/api/emails/stream?userId=${userId}`)
+    
+    eventSource.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        
+        if (data.type === 'new_emails') {
+          console.log(`📧 Received ${data.count} new emails via SSE`)
+          // Refresh the page to show new emails
+          window.location.reload()
+        } else if (data.type === 'connected') {
+          console.log('🔗 SSE connection established')
+        } else if (data.type === 'error') {
+          console.error('❌ SSE error:', data.message)
+        }
+      } catch (error) {
+        console.error('Error parsing SSE data:', error)
+      }
+    }
+
+    eventSource.onerror = (error) => {
+      console.error('SSE connection error:', error)
+    }
+
+    return () => {
+      eventSource.close()
+    }
+  }, [emails])
+
+  // Fallback: Auto-poll for new emails every 60 seconds (less frequent since we have SSE)
+  useEffect(() => {
+    const pollInterval = setInterval(async () => {
+      try {
+        const response = await fetch('/api/emails/poll', {
+          method: 'POST'
+        })
+        
+        if (response.ok) {
+          const data = await response.json()
+          if (data.newEmails > 0) {
+            console.log(`📧 Polling found ${data.newEmails} new emails`)
+            // Refresh the page to show new emails
+            window.location.reload()
+          }
+        }
+      } catch (error) {
+        console.error('Auto-poll error:', error)
+      }
+    }, 60000) // Poll every 60 seconds as fallback
+
+    return () => clearInterval(pollInterval)
+  }, [])
+
+  const handleSync = async () => {
+    setIsSyncing(true)
+    setSyncMessage('')
+    
+    try {
+      const response = await fetch('/api/emails/sync', {
+        method: 'POST'
+      })
+      
+      if (response.ok) {
+        const data = await response.json()
+        setSyncMessage(data.message)
+        // Refresh the page to show new emails
+        window.location.reload()
+      } else {
+        setSyncMessage('Sync failed')
+      }
+    } catch (error) {
+      console.error('Sync error:', error)
+      setSyncMessage('Sync failed')
+    } finally {
+      setIsSyncing(false)
+    }
   }
 
-  const formatDate = (date: Date) => {
-    return new Intl.DateTimeFormat('de-DE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(new Date(date))
+  const getProviderName = (provider: string) => {
+    switch (provider) {
+      case 'google':
+        return 'Gmail'
+      case 'microsoft':
+        return 'Outlook'
+      case 'icloud':
+        return 'iCloud Mail'
+      case 'hostpoint':
+        return 'Hostpoint Mail'
+      default:
+        return provider
+    }
   }
 
   return (
-    <div className="space-y-6">
-      {/* Filters and Search */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="flex-1">
-          <Input
-            placeholder="E-Mails durchsuchen..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full"
-          />
+    <div className="flex-1 flex">
+      {/* E-Mail-Liste */}
+      <div className="w-80 bg-white border-r border-gray-200 flex flex-col">
+        {/* Success Message */}
+        {showSuccessMessage && connectedProvider && (
+          <div className="bg-green-50 border-l-4 border-green-400 p-4 mb-4">
+            <div className="flex items-center">
+              <CheckCircle className="h-5 w-5 text-green-400 mr-3" />
+              <div>
+                <p className="text-sm font-medium text-green-800">
+                  Erfolgreich mit {getProviderName(connectedProvider)} verbunden!
+                </p>
+                <p className="text-sm text-green-700">
+                  Deine E-Mails werden jetzt automatisch synchronisiert und klassifiziert.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Sync Controls */}
+        <div className="bg-white border-b border-gray-200 p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">Inbox</h2>
+              <p className="text-sm text-gray-600">
+                {emails.length} E-Mails gefunden
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {syncMessage && (
+                <span className="text-sm text-gray-600">{syncMessage}</span>
+              )}
+              <Button
+                onClick={handleSync}
+                disabled={isSyncing}
+                size="sm"
+                variant="outline"
+              >
+                <RefreshCw className={`h-4 w-4 mr-2 ${isSyncing ? 'animate-spin' : ''}`} />
+                {isSyncing ? 'Syncing...' : 'Sync E-Mails'}
+              </Button>
+            </div>
+          </div>
         </div>
-        <Select value={filter} onValueChange={setFilter}>
-          <SelectTrigger className="w-full sm:w-48">
-            <SelectValue placeholder="Filter wählen" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Alle E-Mails</SelectItem>
-            <SelectItem value="Rechnung">Rechnungen</SelectItem>
-            <SelectItem value="Bewerbung">Bewerbungen</SelectItem>
-            <SelectItem value="Newsletter">Newsletter</SelectItem>
-            <SelectItem value="Support">Support</SelectItem>
-            <SelectItem value="Privat">Privat</SelectItem>
-            <SelectItem value="Spam">Spam</SelectItem>
-            <SelectItem value="Sonstiges">Sonstiges</SelectItem>
-            <SelectItem value="Unklar">Unklar</SelectItem>
-          </SelectContent>
-        </Select>
+
+        {/* Email List */}
+        <EmailList emails={emails} onEmailSelect={setSelectedEmail} selectedEmailId={selectedEmail?.id} />
       </div>
 
-      {/* Messages List */}
-      <div className="space-y-4">
-        {filteredMessages.length === 0 ? (
-          <Card>
-            <CardContent className="text-center py-12">
-              <Mail className="mx-auto h-12 w-12 text-gray-400 mb-4" />
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                Keine E-Mails gefunden
-              </h3>
-              <p className="text-gray-600">
-                {search || filter !== 'all' 
-                  ? 'Versuchen Sie andere Suchbegriffe oder Filter'
-                  : 'Verbinden Sie Ihre E-Mail-Konten, um zu beginnen'
-                }
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          filteredMessages.map((message) => (
-            <Card key={message.id} className="hover:shadow-md transition-shadow">
-              <CardContent className="p-6">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-2">
-                      <User className="h-4 w-4 text-gray-400" />
-                      <span className="font-medium text-gray-900 truncate">
-                        {message.from}
-                      </span>
-                    </div>
-                    
-                    <h3 className="text-lg font-semibold text-gray-900 mb-2 line-clamp-2">
-                      {message.subject}
-                    </h3>
-                    
-                    {message.snippet && (
-                      <p className="text-gray-600 text-sm mb-3 line-clamp-2">
-                        {message.snippet}
-                      </p>
-                    )}
-                    
-                    <div className="flex items-center gap-2 mb-3">
-                      <Clock className="h-4 w-4 text-gray-400" />
-                      <span className="text-sm text-gray-500">
-                        {formatDate(message.receivedAt)}
-                      </span>
-                    </div>
-                    
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {message.labels.map((label) => (
-                        <Badge
-                          key={label}
-                          className={`${getLabelColor(label)} text-xs`}
-                        >
-                          <Tag className="h-3 w-3 mr-1" />
-                          {label}
-                        </Badge>
-                      ))}
-                      {message.confidence && (
-                        <Badge variant="outline" className="text-xs">
-                          {Math.round(message.confidence * 100)}% sicher
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div className="ml-4 flex flex-col gap-2">
-                    <Link href={`/message/${message.id}`}>
-                      <Button variant="outline" size="sm">
-                        Anzeigen
-                      </Button>
-                    </Link>
-                    {message.draftCreated && (
-                      <Badge variant="secondary" className="text-xs">
-                        Entwurf erstellt
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))
-        )}
+      {/* E-Mail-Details */}
+      <div className="flex-1 bg-white">
+        <EmailDetail email={selectedEmail} />
       </div>
     </div>
   )

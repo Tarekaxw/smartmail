@@ -2,19 +2,19 @@ import { ChatOpenAI } from '@langchain/openai'
 import { z } from 'zod'
 import { ClassificationResultSchema, AI_CONFIG } from './types'
 
-// Classifier LLM instance
-export const classifierLLM = new ChatOpenAI({
+// Classifier LLM instance (only if API key is available)
+export const classifierLLM = process.env.OPENAI_API_KEY ? new ChatOpenAI({
   modelName: AI_CONFIG.classifier.model,
   temperature: AI_CONFIG.classifier.temperature,
   openAIApiKey: process.env.OPENAI_API_KEY
-})
+}) : null
 
-// Draft writer LLM instance
-export const draftWriterLLM = new ChatOpenAI({
+// Draft writer LLM instance (only if API key is available)
+export const draftWriterLLM = process.env.OPENAI_API_KEY ? new ChatOpenAI({
   modelName: AI_CONFIG.draftWriter.model,
   temperature: AI_CONFIG.draftWriter.temperature,
   openAIApiKey: process.env.OPENAI_API_KEY
-})
+}) : null
 
 // Classification prompt
 export const CLASSIFICATION_PROMPT = `
@@ -77,6 +77,14 @@ export async function classifyEmail(
   content: string
 ): Promise<{ label: string; confidence: number }> {
   try {
+    if (!classifierLLM) {
+      console.log('OpenAI API key not available, using fallback classification')
+      return {
+        label: 'Unklar',
+        confidence: 0.1
+      }
+    }
+
     const prompt = CLASSIFICATION_PROMPT
       .replace('{from}', from)
       .replace('{subject}', subject)
@@ -109,6 +117,11 @@ export async function generateDraft(
   label: string
 ): Promise<string> {
   try {
+    if (!draftWriterLLM) {
+      console.log('OpenAI API key not available, using fallback draft')
+      return `Vielen Dank für Ihre E-Mail. Ich werde mich zeitnah bei Ihnen melden.\n\nMit freundlichen Grüßen`
+    }
+
     const prompt = DRAFT_PROMPT
       .replace('{from}', from)
       .replace('{subject}', subject)

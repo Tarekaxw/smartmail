@@ -1,8 +1,6 @@
-import { getServerSession } from 'next-auth'
-import { redirect } from 'next/navigation'
-import { authOptions } from '../../api/auth/[...nextauth]/authOptions'
-import { prisma } from '@smartmail/db'
 import { MessageDetailClient } from './message-detail-client'
+import { Sidebar } from '@/components/layout/sidebar'
+import { prisma } from '@smartmail/db'
 
 interface MessagePageProps {
   params: {
@@ -10,30 +8,58 @@ interface MessagePageProps {
   }
 }
 
-export default async function MessagePage({ params }: MessagePageProps) {
-  const session = await getServerSession(authOptions)
-  
-  if (!session?.user?.email) {
-    redirect('/api/auth/signin')
-  }
-
-  // Get message
-  const message = await prisma.messageIndex.findFirst({
-    where: {
-      id: params.id,
-      user: {
-        email: session.user.email
+async function getMessage(id: string) {
+  try {
+    const message = await prisma.messageIndex.findUnique({
+      where: { id },
+      include: {
+        user: true
       }
+    })
+
+    if (!message) {
+      return null
     }
-  })
+
+    return {
+      id: message.id,
+      from: message.from,
+      subject: message.subject,
+      snippet: message.snippet,
+      receivedAt: message.receivedAt ? new Date(message.receivedAt) : new Date(),
+      labels: message.labels ? message.labels.split(',').filter(Boolean) : [],
+      confidence: message.confidence || 0,
+      draftCreated: message.draftCreated || false,
+      provider: message.provider,
+      providerMessageId: message.providerMessageId
+    }
+  } catch (error) {
+    console.error('Error fetching message:', error)
+    return null
+  }
+}
+
+export default async function MessagePage({ params }: MessagePageProps) {
+  const message = await getMessage(params.id)
 
   if (!message) {
-    redirect('/inbox')
+    return (
+      <div className="h-screen flex bg-gray-50">
+        <Sidebar />
+        <div className="flex-1 p-8">
+          <div className="text-center">
+            <h1 className="text-2xl font-bold text-gray-900 mb-4">E-Mail nicht gefunden</h1>
+            <p className="text-gray-600">Die angeforderte E-Mail konnte nicht gefunden werden.</p>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="container mx-auto px-4 py-8">
+    <div className="h-screen flex bg-gray-50">
+      <Sidebar />
+      <div className="flex-1 p-8">
         <MessageDetailClient message={message} />
       </div>
     </div>

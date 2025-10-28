@@ -9,7 +9,6 @@ export const metadata: Metadata = {
   title: 'SmartMail - Privacy First Email Assistant',
   description: 'Intelligent email classification and draft generation with privacy at its core',
   manifest: '/manifest.json',
-  themeColor: '#3b82f6',
 }
 
 export default function RootLayout({
@@ -18,7 +17,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="de">
+    <html lang="en">
       <body className={inter.className}>
         <Providers>
           {children}
