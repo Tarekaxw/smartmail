@@ -1,0 +1,107 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  timeZone  String   @default("Europe/Zurich")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  connectedAccounts ConnectedAccount[]
+  messageIndexes    MessageIndex[]
+  rules            Rule[]
+  jobLogs          JobLog[]
+
+  @@map("users")
+}
+
+model ConnectedAccount {
+  id            String   @id @default(cuid())
+  userId        String
+  provider      String   // GMAIL, OUTLOOK, IMAP
+  providerLabel String   // e.g., "iCloud" or "Hostpoint"
+  username      String   // IMAP login (email) or OAuth identifier
+  secretEnc     String   // encrypted password or OAuth refresh token
+  scope         String   // OAuth scopes or "imap"
+  expiresAt     DateTime? // for OAuth tokens
+  metaJson      String   // { imapHost, imapPort, imapSecure, smtpHost, smtpPort, smtpSecure, lastSeenUid }
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("connected_accounts")
+}
+
+model MessageIndex {
+  id                  String   @id @default(cuid())
+  userId              String
+  provider            String   // GMAIL, OUTLOOK, IMAP
+  providerMessageId   String
+  threadId            String?
+  from                String
+  subject             String
+  snippet             String?
+  receivedAt          DateTime
+  labels              String   // UI labels; for IMAP → folder mapping (comma-separated)
+  confidence          Float?   // AI classification confidence
+  isProcessed         Boolean  @default(false)
+  draftCreated        Boolean  @default(false)
+  draftId             String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, providerMessageId])
+  @@map("message_indexes")
+}
+
+model Rule {
+  id             String   @id @default(cuid())
+  userId         String
+  name           String
+  active         Boolean  @default(true)
+  definitionJson String   // Rule definition for AI classification
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("rules")
+}
+
+model JobLog {
+  id          String    @id @default(cuid())
+  kind        String   // INBOUND_NEW_MESSAGE, INGESTION_POLL_PROVIDER, etc.
+  status      String   // PENDING, RUNNING, COMPLETED, FAILED, RETRYING
+  userId      String?
+  ref         String?   // Reference to related entity
+  payloadJson String?   // Job payload
+  error       String?   // Error message if failed
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("job_logs")
+}
+
+// Enums are not supported in SQLite, using String instead
